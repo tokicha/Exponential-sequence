@@ -1,0 +1,14 @@
+build/
+results/
+__pycache__/
+*.pyc
+*.egg-info/
+dist/
+python/build/
+node_modules/
+.venv/
+.pytest_cache/
+.DS_Store
+numbers_output/
+exponential_sequence_engine_output.csv
+*.zip

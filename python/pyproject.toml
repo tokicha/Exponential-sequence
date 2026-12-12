@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "exponential-sequence"
+version = "0.1.0"
+description = "Exact arbitrary-precision row-block exponential sequences: term, O(1)-operation prefix sum, inverse index."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Mohammed Umer" }]
+keywords = ["sequence", "exponential", "prefix-sum", "arbitrary-precision", "number-theory"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Operating System :: OS Independent",
+  "License :: OSI Approved :: MIT License",
+  "Topic :: Scientific/Engineering :: Mathematics",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/tokicha/Exponential-sequence"
+Repository = "https://github.com/tokicha/Exponential-sequence"
+Issues = "https://github.com/tokicha/Exponential-sequence/issues"
+
+[project.scripts]
+expseq = "exponential_sequence.cli:main"
+numbers-py = "exponential_sequence.menu:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

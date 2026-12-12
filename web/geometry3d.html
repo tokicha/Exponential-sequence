@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Exponential Sequence - three.js Geometry</title>
+<style>
+:root{--bg:#0e1116;--panel:#171c24;--fg:#e8edf3;--muted:#93a0b2;--line:#34404f;--dim:#6b7788;color-scheme:dark light}
+@media (prefers-color-scheme:light){:root{--bg:#f6f7f9;--panel:#ffffff;--fg:#16202b;--muted:#586475;--line:#c9d1db;--dim:#8a96a6}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif}
+#wrap{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header{padding:8px 12px 4px}
+h1{font-size:15px;margin:0 0 2px}
+header p{margin:0;font-size:12px;color:var(--muted)}
+#stage{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+#cv{width:100%;height:46vh;min-height:240px;display:block;touch-action:none;background:var(--bg);border-top:1px solid var(--line)}
+#info{padding:5px 12px;font-size:11.5px;line-height:1.3;color:var(--muted);white-space:pre-wrap;height:98px;overflow:auto}
+#info b{color:var(--fg)}
+#presets{display:flex;flex-wrap:wrap;gap:6px;padding:4px 12px}
+#panel{background:var(--panel);padding:8px 12px 12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;border-top:1px solid var(--line)}
+label{display:flex;flex-direction:column;font-size:11px;color:var(--muted);gap:2px}
+label.chk{flex-direction:row;align-items:center;gap:6px;font-size:13px;color:var(--fg)}
+input,select,button{font:inherit;padding:7px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg);min-width:0}
+input[type=checkbox]{width:18px;height:18px;padding:0}
+button{cursor:pointer;font-size:12px;padding:6px 9px}
+.hide{display:none}
+a{color:var(--fg)}
+</style>
+</head>
+<body>
+<div id="wrap">
+<header>
+  <h1>Exponential Sequence - three.js</h1>
+  <p>a<sub>k</sub> = B<sup>e1</sup> &middot; A<sup>e2</sup>, e1 = &lceil;k/M&rceil;, e2 = ((k-1) mod M)+1. Drag to orbit, pinch to zoom, tap a sphere.</p>
+</header>
+<div id="stage">
+<canvas id="cv"></canvas>
+<div id="info">Loading three.js ...</div>
+</div>
+<div id="presets"></div>
+<div id="panel">
+  <label>View
+    <select id="view">
+      <option value="plane">Surface plane (height = log value)</option>
+      <option value="helix">Helix (3D spiral)</option>
+      <option value="phyllo">Phyllotaxis disc</option>
+    </select></label>
+  <label>Colour by
+    <select id="color">
+      <option value="repeats">Repeated values</option>
+      <option value="row">Row e1 (turn)</option>
+      <option value="col">Column e2 (place)</option>
+      <option value="value">Value (log)</option>
+    </select></label>
+  <label>M (terms per turn)<input id="M" type="number" min="1" max="500" value="7" inputmode="numeric"></label>
+  <label>B (row base)<input id="B" type="number" min="2" max="4294967295" value="3" inputmode="numeric"></label>
+  <label>A (column base)<input id="A" type="number" min="2" max="4294967295" value="3" inputmode="numeric"></label>
+  <label>N (terms, max 1500)<input id="N" type="number" min="1" max="1500" value="84" inputmode="numeric"></label>
+  <label id="lblMat">Surface material
+    <select id="mat">
+      <option value="contour">Special: contour shader</option>
+      <option value="standard">Standard (lit)</option>
+      <option value="wire">Wireframe</option>
+      <option value="none">None</option>
+    </select></label>
+  <label id="lblHeight" class="hide">Height
+    <select id="height"><option value="log">log10 of value</option><option value="flat">turn / flat</option></select></label>
+  <label id="lblTwist" class="hide">Twist per row
+    <select id="twist"><option value="none">none (0&deg;)</option><option value="half">half step (180&deg;/M)</option><option value="golden">golden 137.5&deg;</option><option value="custom">custom</option></select></label>
+  <label id="lblTwistDeg" class="hide">Twist degrees<input id="twistDeg" type="number" step="0.1" value="20"></label>
+  <label id="lblAngle" class="hide">Angle per term
+    <select id="angle"><option value="golden">golden 137.5&deg;</option><option value="turn">360&deg;/M (our turns)</option><option value="custom">custom</option></select></label>
+  <label id="lblCustom" class="hide">Custom degrees<input id="custom" type="number" step="0.1" value="137.5"></label>
+  <label class="chk"><input type="checkbox" id="lines" checked> Lines</label>
+  <label class="chk" id="lblGuide"><input type="checkbox" id="mesh" checked> Guides</label>
+  <label class="chk"><input type="checkbox" id="rotate"> Auto-rotate</label>
+</div>
+<footer style="padding:10px 12px 16px;font-size:12px;color:var(--muted)">No 3D library available? Use the <a href="geometry.html">2D version</a> (works fully offline).</footer>
+</div>
+<script>
+// ==CORE==
+function factorize(n){const f=new Map();for(let p=2;p*p<=n;p++){while(n%p===0){f.set(p,(f.get(p)||0)+1);n=n/p;}}if(n>1)f.set(n,(f.get(n)||0)+1);return f;}
+function gcd(a,b){while(b){const t=a%b;a=b;b=t;}return a;}
+// smallest a,b >= 1 with B^a == A^b, or null when B and A are not powers of one number
+function relation(B,A){
+  const fb=factorize(B),fa=factorize(A);
+  if(fb.size!==fa.size)return null;
+  let u=null,v=null;
+  for(const [p,e] of fb){
+    if(!fa.has(p))return null;
+    const f=fa.get(p),g=gcd(e,f),x=e/g,y=f/g;
+    if(u===null){u=x;v=y;}else if(x!==u||y!==v)return null;
+  }
+  return {a:v,b:u};
+}
+function rises(M,B,A){return BigInt(B)>BigInt(A)**BigInt(M-1);}
+// every term is B^e1 * A^e2; equal values <=> equal prime-exponent vectors (exact, no big numbers)
+function buildTerms(N,M,B,A){
+  const fb=factorize(B),fa=factorize(A);
+  const primes=[...new Set([...fb.keys(),...fa.keys()])].sort((x,y)=>x-y);
+  const lb=Math.log10(B),la=Math.log10(A),terms=[],groups=new Map();
+  let Lmin=Infinity,Lmax=-Infinity;
+  for(let k=1;k<=N;k++){
+    const e1=Math.floor((k-1)/M)+1,e2=(k-1)%M+1;
+    const key=primes.map(p=>e1*(fb.get(p)||0)+e2*(fa.get(p)||0)).join(',');
+    const L=e1*lb+e2*la,t={k,e1,e2,L,key,g:0};
+    terms.push(t);
+    if(L<Lmin)Lmin=L;if(L>Lmax)Lmax=L;
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(t);
+  }
+  let dup=0;
+  for(const list of groups.values())if(list.length>1){dup++;for(const t of list)t.g=dup;}
+  return {terms,groups,lb,la,Lmin,Lmax,dupGroups:dup,distinct:groups.size,
+          cols:Math.min(M,N),rows:Math.ceil(N/M),M,B,A,N};
+}
+function exactValue(e1,e2,B,A){return BigInt(B)**BigInt(e1)*BigInt(A)**BigInt(e2);}
+function abbreviate(s){return s.length<=40?s:s.slice(0,18)+'...'+s.slice(-12)+' ('+s.length+' digits)';}
+// ==END CORE==
+
+const $=id=>document.getElementById(id);
+const TAU=Math.PI*2;
+const S={view:'plane',color:'repeats',mat:'contour',height:'log',twist:'none',twistDeg:20,angle:'golden',custom:137.5,lines:true,mesh:true,rotate:false,
+         zoom:1,M:7,B:3,A:3,N:84,data:null,pos:null,sphereR:0.3,sel:0,note:''};
+const cam={theta:0.75,phi:1.0,dist:30};
+let P={},THREE_,renderer,scene,camera,world,selMesh,dirty=true,ready=false;
+
+function clampInt(v,lo,hi,def){v=Math.floor(Number(v));return Number.isFinite(v)?Math.min(hi,Math.max(lo,v)):def;}
+function readInputs(){
+  S.M=clampInt($('M').value,1,500,S.M);
+  S.B=clampInt($('B').value,2,4294967295,S.B);
+  S.A=clampInt($('A').value,2,4294967295,S.A);
+  S.N=clampInt($('N').value,1,1500,S.N);
+  S.view=$('view').value;S.color=$('color').value;S.mat=$('mat').value;S.height=$('height').value;S.twist=$('twist').value;S.twistDeg=Number($('twistDeg').value)||0;S.angle=$('angle').value;
+  S.custom=Number($('custom').value)||0;
+  S.lines=$('lines').checked;S.mesh=$('mesh').checked;S.rotate=$('rotate').checked;
+  for(const id of['M','B','A','N'])$(id).value=S[id];
+  $('lblMat').classList.toggle('hide',S.view!=='plane');
+  $('lblHeight').classList.toggle('hide',S.view==='plane');
+  $('lblGuide').classList.toggle('hide',S.view!=='helix');
+  $('lblTwist').classList.toggle('hide',S.view!=='helix');
+  $('lblTwistDeg').classList.toggle('hide',!(S.view==='helix'&&S.twist==='custom'));
+  $('lblAngle').classList.toggle('hide',S.view!=='phyllo');
+  $('lblCustom').classList.toggle('hide',!(S.view==='phyllo'&&S.angle==='custom'));
+}
+function palette(){
+  const cs=getComputedStyle(document.documentElement),g=n=>(cs.getPropertyValue(n)||'').trim();
+  P={bg:g('--bg')||'#0e1116',fg:g('--fg')||'#e8edf3',muted:g('--muted')||'#93a0b2',line:g('--line')||'#34404f',dim:g('--dim')||'#6b7788'};
+}
+function twistRad(){
+  return S.twist==='half'?Math.PI/S.M:S.twist==='golden'?137.50776405*Math.PI/180:S.twist==='custom'?S.twistDeg*Math.PI/180:0;
+}
+function termColor(t,col){
+  const d=S.data;let h;
+  if(S.color==='repeats'){if(t.g)col.setHSL(((t.g*47+10)%360)/360,0.85,0.6);else col.set(P.dim);return col;}
+  if(S.color==='row')h=(t.e1-1)/Math.max(d.rows-1,1)*300;
+  else if(S.color==='col')h=(t.e2-1)/Math.max(d.cols-1,1)*300;
+  else h=(t.L-d.Lmin)/((d.Lmax-d.Lmin)||1)*300;
+  col.setHSL(h/360,0.75,0.58);return col;
+}
+function disposeObj(o){
+  o.traverse(x=>{
+    if(x.geometry)x.geometry.dispose();
+    if(x.material){(Array.isArray(x.material)?x.material:[x.material]).forEach(m=>m.dispose());}
+  });
+}
+function lineSegs(pairs,colors,opacity){
+  // pairs: flat array of xyz,xyz per segment; colors: flat rgb per vertex
+  const g=new THREE_.BufferGeometry();
+  g.setAttribute('position',new THREE_.Float32BufferAttribute(pairs,3));
+  g.setAttribute('color',new THREE_.Float32BufferAttribute(colors,3));
+  const m=new THREE_.LineBasicMaterial({vertexColors:true,transparent:opacity<1,opacity});
+  return new THREE_.LineSegments(g,m);
+}
+function addChords(){
+  const d=S.data,pos=[],col=[],c=new THREE_.Color();
+  for(const list of d.groups.values()){
+    if(list.length<2)continue;
+    c.setHSL(((list[0].g*47+10)%360)/360,0.85,0.6);
+    for(let i=0;i+1<list.length;i++){
+      const a=(list[i].k-1)*3,b=(list[i+1].k-1)*3;
+      pos.push(S.pos[a],S.pos[a+1],S.pos[a+2],S.pos[b],S.pos[b+1],S.pos[b+2]);
+      col.push(c.r,c.g,c.b,c.r,c.g,c.b);
+    }
+  }
+  if(pos.length)world.add(lineSegs(pos,col,1));
+}
+function addPath(){
+  const d=S.data,pos=[],col=[],c=new THREE_.Color(P.muted);
+  for(let i=0;i+1<d.terms.length;i++){
+    pos.push(S.pos[i*3],S.pos[i*3+1],S.pos[i*3+2],S.pos[i*3+3],S.pos[i*3+4],S.pos[i*3+5]);
+    col.push(c.r,c.g,c.b,c.r,c.g,c.b);
+  }
+  if(pos.length)world.add(lineSegs(pos,col,0.7));
+}
+
+// ---------------------------------------------------------------- layouts
+function layoutPlane(){
+  const d=S.data,cols=d.cols,rows=d.rows,extent=Math.max(cols,rows,6),Hs=extent*0.9;
+  const Lm0=d.lb+d.la,Lm1=rows*d.lb+cols*d.la,Lmid=(Lm0+Lm1)/2,Lr=(Lm1-Lm0)||1;
+  const pt=(e1,e2,L)=>[(e2-1)-(cols-1)/2,(L-Lmid)/Lr*Hs,(e1-1)-(rows-1)/2];
+  d.terms.forEach((t,i)=>{const p=pt(t.e1,t.e2,t.L);S.pos[i*3]=p[0];S.pos[i*3+1]=p[1];S.pos[i*3+2]=p[2];});
+  S.sphereR=0.3;
+  if(S.mat!=='none'){
+    const cs=Math.ceil(cols/60),rs=Math.ceil(rows/60),e1s=[],e2s=[];
+    for(let i=1;i<=rows;i+=rs)e1s.push(i);if(e1s[e1s.length-1]!==rows)e1s.push(rows);
+    for(let j=1;j<=cols;j+=cs)e2s.push(j);if(e2s[e2s.length-1]!==cols)e2s.push(cols);
+    const verts=[],cols3=[],aL=[],idx=[],c=new THREE_.Color();
+    for(const i of e1s)for(const j of e2s){
+      const L=i*d.lb+j*d.la,p=pt(i,j,L);
+      verts.push(p[0],p[1],p[2]);aL.push(L);
+      c.setHSL((L-Lm0)/Lr*300/360,0.65,0.5);cols3.push(c.r,c.g,c.b);
+    }
+    const W=e2s.length;
+    for(let a=0;a+1<e1s.length;a++)for(let b=0;b+1<W;b++){
+      const v0=a*W+b,v1=v0+1,v2=v0+W,v3=v2+1;
+      idx.push(v0,v2,v1,v1,v2,v3);
+    }
+    const g=new THREE_.BufferGeometry();
+    g.setAttribute('position',new THREE_.Float32BufferAttribute(verts,3));
+    g.setIndex(idx);
+    let mat;
+    if(S.mat==='contour'){
+      const rel=relation(S.B,S.A),step=rel?d.lb/rel.a:d.lb;
+      g.setAttribute('aL',new THREE_.Float32BufferAttribute(aL,1));
+      mat=new THREE_.ShaderMaterial({
+        uniforms:{uStep:{value:step},uW:{value:0.05},uL0:{value:Lm0},uLr:{value:Lr},uLine:{value:new THREE_.Color(P.fg)}},
+        vertexShader:'attribute float aL;varying float vL;void main(){vL=aL;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+        fragmentShader:'uniform float uStep;uniform float uW;uniform float uL0;uniform float uLr;uniform vec3 uLine;varying float vL;'+
+          'vec3 hsv2rgb(vec3 c){vec4 K=vec4(1.0,2.0/3.0,1.0/3.0,3.0);vec3 p=abs(fract(c.xxx+K.xyz)*6.0-K.www);return c.z*mix(K.xxx,clamp(p-K.xxx,0.0,1.0),c.y);}'+
+          'void main(){float f=vL/uStep;float d=abs(f-floor(f+0.5));float line=1.0-smoothstep(0.0,uW,d);'+
+          'float h=clamp((vL-uL0)/uLr,0.0,1.0)*0.83;vec3 base=hsv2rgb(vec3(h,0.6,0.55));'+
+          'gl_FragColor=vec4(mix(base,uLine,line),0.92);}',
+        transparent:true,side:THREE_.DoubleSide});
+    }else if(S.mat==='wire'){
+      mat=new THREE_.MeshBasicMaterial({color:new THREE_.Color(P.muted),wireframe:true,transparent:true,opacity:0.8});
+    }else{
+      g.setAttribute('color',new THREE_.Float32BufferAttribute(cols3,3));
+      g.computeVertexNormals();
+      mat=new THREE_.MeshStandardMaterial({vertexColors:true,side:THREE_.DoubleSide,transparent:true,opacity:0.8,roughness:0.6,metalness:0.1,flatShading:true});
+    }
+    world.add(new THREE_.Mesh(g,mat));
+  }
+  return Math.max(cols,rows,Hs*1.2);
+}
+function layoutHelix(){
+  const d=S.data,R=Math.max(2,S.M*1.1/TAU),Hs=Math.max(R*2,6),span=(d.Lmax-d.Lmin)||1,pitch=1.2,tw=twistRad();
+  d.terms.forEach((t,i)=>{
+    const th=(t.e2-1)/S.M*TAU+(t.e1-1)*tw;
+    const y=S.height==='log'?(t.L-(d.Lmin+d.Lmax)/2)/span*Hs:((t.k-1)/S.M-(d.rows-1)/2)*pitch;
+    S.pos[i*3]=R*Math.cos(th);S.pos[i*3+1]=y;S.pos[i*3+2]=R*Math.sin(th);
+  });
+  S.sphereR=Math.min(0.35,Math.max(0.12,R*TAU/S.M*0.3));
+  let ymax=R;for(let i=0;i<d.terms.length;i++)ymax=Math.max(ymax,Math.abs(S.pos[i*3+1]));
+  if(S.mesh){
+    const g=new THREE_.CylinderGeometry(R,R,2*ymax,Math.min(Math.max(S.M,3),64),1,true);
+    world.add(new THREE_.Mesh(g,new THREE_.MeshBasicMaterial({color:new THREE_.Color(P.muted),wireframe:true,transparent:true,opacity:0.3})));
+  }
+  if(S.lines)addPath();
+  return Math.max(R,ymax)*1.15;
+}
+function layoutPhyllo(){
+  const d=S.data,a=S.angle==='golden'?137.50776405*Math.PI/180:S.angle==='turn'?TAU/S.M:S.custom*Math.PI/180;
+  const Rd=Math.sqrt(S.N),span=(d.Lmax-d.Lmin)||1;
+  d.terms.forEach((t,i)=>{
+    const r=Math.sqrt(t.k);
+    S.pos[i*3]=r*Math.cos(t.k*a);
+    S.pos[i*3+1]=S.height==='log'?(t.L-(d.Lmin+d.Lmax)/2)/span*Rd*0.6:0;
+    S.pos[i*3+2]=r*Math.sin(t.k*a);
+  });
+  S.sphereR=0.38;
+  return Rd*1.15;
+}
+
+// ---------------------------------------------------------------- build / render
+function build(){
+  readInputs();palette();
+  S.data=buildTerms(S.N,S.M,S.B,S.A);
+  const d=S.data;
+  if(world){scene.remove(world);disposeObj(world);}
+  world=new THREE_.Group();scene.add(world);
+  S.pos=new Float32Array(d.terms.length*3);
+  scene.background=new THREE_.Color(P.bg);
+  const frameR=({plane:layoutPlane,helix:layoutHelix,phyllo:layoutPhyllo})[S.view]();
+  // spheres
+  const geo=new THREE_.SphereGeometry(1,14,10);
+  const mat=new THREE_.MeshStandardMaterial({roughness:0.45,metalness:0.1});
+  const inst=new THREE_.InstancedMesh(geo,mat,d.terms.length);
+  const m4=new THREE_.Matrix4(),col=new THREE_.Color();
+  d.terms.forEach((t,i)=>{
+    m4.makeScale(S.sphereR,S.sphereR,S.sphereR);
+    m4.setPosition(S.pos[i*3],S.pos[i*3+1],S.pos[i*3+2]);
+    inst.setMatrixAt(i,m4);
+    inst.setColorAt(i,termColor(t,col));
+  });
+  inst.instanceMatrix.needsUpdate=true;
+  if(inst.instanceColor)inst.instanceColor.needsUpdate=true;
+  world.add(inst);
+  if(S.lines)addChords();
+  selMesh=new THREE_.Mesh(new THREE_.SphereGeometry(1,14,10),new THREE_.MeshBasicMaterial({color:new THREE_.Color(P.fg),wireframe:true}));
+  selMesh.visible=false;world.add(selMesh);
+  cam.dist=frameR*2.6;
+  S.sel=0;
+  showSel();
+  dirty=true;
+  $('info').innerHTML=infoText();
+}
+function showSel(){
+  if(!selMesh)return;
+  if(S.sel){const i=S.sel-1;selMesh.position.set(S.pos[i*3],S.pos[i*3+1],S.pos[i*3+2]);const r=S.sphereR*2.1;selMesh.scale.set(r,r,r);selMesh.visible=true;}
+  else selMesh.visible=false;
+}
+function placeCamera(){
+  const r=cam.dist/S.zoom;
+  camera.position.set(r*Math.sin(cam.phi)*Math.sin(cam.theta),r*Math.cos(cam.phi),r*Math.sin(cam.phi)*Math.cos(cam.theta));
+  camera.lookAt(0,0,0);
+}
+function resize(){
+  const cv=$('cv'),w=Math.max(100,cv.clientWidth),h=Math.max(100,cv.clientHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
+  renderer.setSize(w,h,false);
+  camera.aspect=w/h;camera.updateProjectionMatrix();
+  dirty=true;
+}
+function infoText(){
+  const d=S.data,rel=relation(S.B,S.A);let rep;
+  if(!rel)rep='<b>Repeats: never</b> (B and A are not powers of one number)';
+  else if(rel.b+1<=S.M)rep=`<b>Repeats: YES</b> (${S.B}^${rel.a} = ${S.A}^${rel.b} and M > ${rel.b})`;
+  else rep=`<b>Repeats: no for this M</b> (${S.B}^${rel.a} = ${S.A}^${rel.b}; starts at M = ${rel.b+1})`;
+  return (S.note||'Tap a sphere for its exact value.')+'\n'+
+    `M=${S.M} B=${S.B} A=${S.A} N=${S.N}: <b>${d.distinct}</b> different values`+(d.dupGroups?`, ${d.dupGroups} repeated`:'')+'\n'+rep+'\n'+
+    `Rises steadily: <b>${rises(S.M,S.B,S.A)?'yes':'no'}</b> | log10 = e1 x ${d.lb.toFixed(4)} + e2 x ${d.la.toFixed(4)}`;
+}
+function pick(ev){
+  const cv=$('cv'),rc=cv.getBoundingClientRect(),x=ev.clientX-rc.left,y=ev.clientY-rc.top;
+  camera.updateMatrixWorld();
+  const v=new THREE_.Vector3();let best=-1,bd=1e9;
+  for(let i=0;i<S.data.terms.length;i++){
+    v.set(S.pos[i*3],S.pos[i*3+1],S.pos[i*3+2]).project(camera);
+    if(!(v.z<1))continue;
+    const sx=(v.x*0.5+0.5)*rc.width,sy=(-v.y*0.5+0.5)*rc.height,dd=Math.hypot(sx-x,sy-y)+v.z*4;
+    if(dd<bd){bd=dd;best=i;}
+  }
+  if(best>=0&&bd<=30){
+    const t=S.data.terms[best],val=exactValue(t.e1,t.e2,S.B,S.A).toString(),same=S.data.groups.get(t.key).map(u=>u.k);
+    S.sel=t.k;
+    S.note=`<b>k=${t.k}</b> (e1=${t.e1}, e2=${t.e2}) = ${S.B}^${t.e1} x ${S.A}^${t.e2} = <b>${abbreviate(val)}</b>`+(same.length>1?`\nSame value at k = ${same.slice(0,12).join(', ')}${same.length>12?', ...':''}`:'');
+  }else{S.sel=0;S.note='';}
+  showSel();$('info').innerHTML=infoText();dirty=true;
+}
+
+// ---------------------------------------------------------------- start
+function loadScript(url){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=url;s.onload=res;s.onerror=()=>rej(new Error('could not load '+url));document.head.appendChild(s);});}
+async function loadThree(){
+  if(window.THREE)return 'already loaded';
+  for(const u of['three.min.js','https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js']){
+    try{await loadScript(u);if(window.THREE)return u;}catch(e){}
+  }
+  throw new Error('Could not load three.js. Connect to the internet once, or run scripts/get_three.sh and serve the web folder. The 2D page geometry.html works fully offline.');
+}
+function showError(e){
+  $('info').innerHTML='<b>Error:</b> '+String(e&&e.message||e).replace(/</g,'&lt;')+'\n\n(2D version without three.js: <a href="geometry.html">geometry.html</a>)';
+}
+function init(){
+  THREE_=window.THREE;
+  const cv=$('cv');
+  renderer=new THREE_.WebGLRenderer({canvas:cv,antialias:true});
+  scene=new THREE_.Scene();
+  camera=new THREE_.PerspectiveCamera(45,1,0.1,5000);
+  scene.add(new THREE_.AmbientLight(0xffffff,0.65));
+  const sun=new THREE_.DirectionalLight(0xffffff,0.85);sun.position.set(1,2,1.5);scene.add(sun);
+  const fill=new THREE_.DirectionalLight(0xffffff,0.35);fill.position.set(-1.5,-1,-1);scene.add(fill);
+  ready=true;
+  resize();build();
+  // controls
+  for(const id of['view','color','M','B','A','N','mat','height','twist','twistDeg','angle','custom','lines','mesh'])
+    $(id).addEventListener('input',()=>{S.note='';build();});
+  $('rotate').addEventListener('input',()=>{S.rotate=$('rotate').checked;dirty=true;});
+  const PRESETS=[
+    ['3/3, M=7 (your table)',{M:7,B:3,A:3,N:84,view:'plane',color:'repeats'}],
+    ['3/7, M=37',{M:37,B:3,A:7,N:296,view:'plane',color:'row'}],
+    ['45/5, M=3',{M:3,B:45,A:5,N:60,view:'plane',color:'value'}],
+    ['4/2, M=3',{M:3,B:4,A:2,N:60,view:'plane',color:'repeats'}],
+    ['Twisted helix',{M:5,B:3,A:7,N:80,view:'helix',color:'row',height:'flat',twist:'half'}],
+    ['Helix 3/3',{M:7,B:3,A:3,N:84,view:'helix',color:'repeats',height:'log'}],
+    ['Fibonacci look',{M:21,B:3,A:7,N:800,view:'phyllo',color:'col',angle:'golden',height:'flat'}],
+  ];
+  for(const [name,cfg] of PRESETS){
+    const b=document.createElement('button');b.textContent=name;
+    b.addEventListener('click',()=>{
+      const all=Object.assign({lines:true,mesh:true,rotate:false,twist:'none',height:'log',mat:'contour',angle:'golden',color:'repeats'},cfg);
+      for(const k in all){const e=$(k);if(e.type==='checkbox')e.checked=!!all[k];else e.value=all[k];}
+      S.note='';build();});
+    $('presets').appendChild(b);
+  }
+  const ptrs=new Map();let moved=0,lastPinch=0,downT=0;
+  cv.addEventListener('pointerdown',e=>{if(cv.setPointerCapture)cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});moved=0;downT=Date.now();lastPinch=0;});
+  cv.addEventListener('pointermove',e=>{
+    const p=ptrs.get(e.pointerId);if(!p)return;
+    const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;moved+=Math.abs(dx)+Math.abs(dy);
+    if(ptrs.size===1){cam.theta-=dx*0.008;cam.phi=Math.min(Math.PI-0.08,Math.max(0.08,cam.phi-dy*0.008));dirty=true;}
+    else if(ptrs.size===2){const [a,b]=[...ptrs.values()],dist=Math.hypot(a.x-b.x,a.y-b.y);
+      if(lastPinch){S.zoom=Math.min(6,Math.max(0.3,S.zoom*dist/lastPinch));dirty=true;}lastPinch=dist;}
+  });
+  cv.addEventListener('pointerup',e=>{const had=ptrs.delete(e.pointerId);if(had&&ptrs.size===0&&moved<8&&Date.now()-downT<600)pick(e);lastPinch=0;});
+  cv.addEventListener('pointercancel',e=>{ptrs.delete(e.pointerId);});
+  cv.addEventListener('wheel',e=>{e.preventDefault();S.zoom=Math.min(6,Math.max(0.3,S.zoom*(e.deltaY<0?1.1:0.9)));dirty=true;},{passive:false});
+  window.addEventListener('resize',resize);
+  (function loop(){
+    if(S.rotate){cam.theta+=0.006;dirty=true;}
+    if(dirty){placeCamera();renderer.render(scene,camera);dirty=false;}
+    requestAnimationFrame(loop);
+  })();
+}
+window.addEventListener('error',e=>{if(ready)showError(e.error||e.message);});
+loadThree().then(init).catch(showError);
+</script>
+</body>
+</html>
