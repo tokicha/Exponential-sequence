@@ -12,9 +12,15 @@ option(EXPSEQ_USE_BOOST "Use Boost.Multiprecision cpp_int instead of the built-i
 option(EXPSEQ_BUILD_TESTS "Build tests" ON)
 option(EXPSEQ_BUILD_BENCH "Build benchmark" ON)
 
-# Header-only library
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+
+# Header-only library (usable via add_subdirectory or, after `cmake --install`, find_package(expseq))
 add_library(expseq INTERFACE)
-target_include_directories(expseq INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/cpp/include)
+add_library(expseq::expseq ALIAS expseq)
+target_include_directories(expseq INTERFACE
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/cpp/include>
+  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_compile_features(expseq INTERFACE cxx_std_17)
 if(EXPSEQ_USE_BOOST)
   find_package(Boost REQUIRED)
@@ -55,5 +61,15 @@ if(EXPSEQ_BUILD_TESTS)
   add_test(NAME golden COMMAND test_golden ${CMAKE_CURRENT_SOURCE_DIR}/vectors/golden.tsv)
 endif()
 
-install(DIRECTORY cpp/include/ DESTINATION include)
-install(TARGETS expseq_cli RUNTIME DESTINATION bin)
+install(DIRECTORY cpp/include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(TARGETS expseq_cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+# find_package(expseq) support: consumers link `expseq::expseq`
+install(TARGETS expseq EXPORT expseqTargets)
+install(EXPORT expseqTargets NAMESPACE expseq:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/expseq)
+configure_package_config_file(cmake/expseqConfig.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/expseqConfig.cmake
+  INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/expseq)
+write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/expseqConfigVersion.cmake
+  VERSION ${PROJECT_VERSION} COMPATIBILITY SameMajorVersion ARCH_INDEPENDENT)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/expseqConfig.cmake ${CMAKE_CURRENT_BINARY_DIR}/expseqConfigVersion.cmake
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/expseq)

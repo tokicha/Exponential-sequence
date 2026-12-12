@@ -51,8 +51,13 @@ int main() {
 }
 ```
 ```cmake
+# A) vendored copy
 add_subdirectory(Exponential-sequence)                 # or: set(EXPSEQ_BUILD_TESTS OFF) first
-target_link_libraries(my_app PRIVATE expseq)
+target_link_libraries(my_app PRIVATE expseq::expseq)
+
+# B) installed:  cmake -S . -B build && cmake --install build --prefix /some/prefix
+find_package(expseq 0.1 REQUIRED)                      # with -DCMAKE_PREFIX_PATH=/some/prefix
+target_link_libraries(my_app PRIVATE expseq::expseq)
 ```
 Build with `-DEXPSEQ_USE_BOOST=ON` to use Boost.Multiprecision instead of the built-in big integer (faster for huge values).
 Errors are `std::invalid_argument`.

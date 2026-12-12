@@ -48,13 +48,13 @@ static void unit_tests() {
 static uint64_t rng_state = 88172645463325252ull;
 static uint64_t rnd() { rng_state ^= rng_state << 13; rng_state ^= rng_state >> 7; rng_state ^= rng_state << 17; return rng_state; }
 
-static Big random_big(int limbs) {
+[[maybe_unused]] static Big random_big(int limbs) {
   Big r;
   for (int i = 0; i < limbs; ++i) {
     uint32_t l;
     switch (rnd() % 5) { case 0: l = 0xFFFFFFFFu; break; case 1: l = 0; break; case 2: l = 0x80000000u; break; default: l = (uint32_t)rnd(); }
     big_mul_small(r, 0x10000u); big_mul_small(r, 0x10000u);  // shift by 32 bits
-    r.add_small(l);
+    big_add_assign(r, big_from_u64(l));
   }
   return r;
 }
@@ -87,7 +87,7 @@ static void inverse_tests() {
         Big v = term(k, M, Bs[p], As[p]);
         std::vector<Big> probes = {v, big_mul(v, big_from_u64(Bs[p])), big_mul(v, big_from_u64(As[p])),
                                    big_mul(v, big_from_u64(7)), big_pow(Bs[p], 1 + rnd() % 60), big_pow(As[p], 1 + rnd() % (M + 2))};
-        Big vp = v; vp.add_small(1); probes.push_back(vp);
+        Big vp = v; big_add_assign(vp, big_from_u64(1)); probes.push_back(vp);
         Big vh = v; big_divmod_small(vh, 2 + (uint32_t)(rnd() % 3)); probes.push_back(vh);
         for (const Big& x : probes) {
           auto f = inverse_index(x, M, Bs[p], As[p]);

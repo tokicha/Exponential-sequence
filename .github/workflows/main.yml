@@ -6,11 +6,15 @@ on:
 
 jobs:
   python:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.11", "3.13"]
+        include:
+          # Python 3.9 is end-of-life and not built for the newest runner image, so test it on 24.04.
+          - { python-version: "3.9", os: ubuntu-24.04 }
+          - { python-version: "3.11", os: ubuntu-latest }
+          - { python-version: "3.13", os: ubuntu-latest }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -51,6 +55,19 @@ jobs:
         run: ctest --test-dir build --output-on-failure
       - name: CLI smoke test
         run: ./build/expseq sum 5 | grep -x 67725
+
+  cmake-package:
+    name: installed package works with find_package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install, then build a tiny consumer against the installed package
+        run: |
+          cmake -S . -B build -DEXPSEQ_BUILD_TESTS=OFF -DEXPSEQ_BUILD_BENCH=OFF
+          cmake --install build --prefix "$RUNNER_TEMP/prefix"
+          cmake -S tests/cmake_consumer -B "$RUNNER_TEMP/consumer" -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/prefix"
+          cmake --build "$RUNNER_TEMP/consumer"
+          "$RUNNER_TEMP/consumer/consumer" | grep -x 67725
 
   javascript:
     runs-on: ubuntu-latest
