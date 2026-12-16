@@ -17,6 +17,8 @@ static void unit_tests() {
   EXPECT(big_to_string(term(5, 3)) == "50625", "term(5)");
   EXPECT(big_to_string(prefix_sum(5, 3)) == "67725", "paper example");
   EXPECT(big_to_string(big_from_string("000123456789012345678901234567890")) == "123456789012345678901234567890", "string roundtrip");
+  EXPECT(big_to_string(big_from_string("010")) == "10" && big_to_string(big_from_string("000225")) == "225", "leading zeros are decimal, never octal");
+  EXPECT(big_to_string(big_from_string("0")) == "0" && big_to_string(big_from_string("000")) == "0", "zero strings");
   EXPECT(big_to_string(Big()) == "0", "zero");
 
   const uint32_t Bs[] = {45, 2, 4, 7, 3, 4294967295u};

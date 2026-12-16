@@ -64,6 +64,7 @@ jobs:
       - name: Install, then build a tiny consumer against the installed package
         run: |
           cmake -S . -B build -DEXPSEQ_BUILD_TESTS=OFF -DEXPSEQ_BUILD_BENCH=OFF
+          cmake --build build -j2          # the install step also installs the CLI, so it must be built first
           cmake --install build --prefix "$RUNNER_TEMP/prefix"
           cmake -S tests/cmake_consumer -B "$RUNNER_TEMP/consumer" -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/prefix"
           cmake --build "$RUNNER_TEMP/consumer"

@@ -28,7 +28,10 @@ inline Big big_from_string(const std::string& s) {
   if (s.empty()) throw std::invalid_argument("empty number");
   for (char c : s)
     if (c < '0' || c > '9') throw std::invalid_argument("not a non-negative decimal integer");
-  return Big(s);
+  // Boost reads a string with a leading '0' as OCTAL ("010" == 8, "089" throws): strip leading zeros so it is always decimal.
+  std::size_t first = 0;
+  while (first + 1 < s.size() && s[first] == '0') ++first;
+  return Big(s.substr(first));
 }
 inline std::string big_to_string(const Big& x) { return x.str(); }
 inline Big big_mul(const Big& a, const Big& b) { return a * b; }
