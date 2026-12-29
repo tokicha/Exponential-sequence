@@ -70,6 +70,6 @@ install(EXPORT expseqTargets NAMESPACE expseq:: DESTINATION ${CMAKE_INSTALL_LIBD
 configure_package_config_file(cmake/expseqConfig.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/expseqConfig.cmake
   INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/expseq)
 write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/expseqConfigVersion.cmake
-  VERSION ${PROJECT_VERSION} COMPATIBILITY SameMajorVersion ARCH_INDEPENDENT)
+  VERSION ${PROJECT_VERSION} COMPATIBILITY SameMinorVersion ARCH_INDEPENDENT)
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/expseqConfig.cmake ${CMAKE_CURRENT_BINARY_DIR}/expseqConfigVersion.cmake
   DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/expseq)
