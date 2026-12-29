@@ -1,0 +1,19 @@
+{
+  "name": "exponential-sequence",
+  "version": "0.1.0",
+  "description": "Exact arbitrary-precision row-block exponential sequences: term, O(1)-operation prefix sum, inverse index.",
+  "main": "src/index.js",
+  "bin": { "expseq": "bin/expseq.js" },
+  "files": ["src", "bin"],
+  "scripts": {
+    "test": "node --test test/test.js test/test_web.js test/test_primes.js",
+    "bench": "node bench/bench.js"
+  },
+  "engines": { "node": ">=18" },
+  "keywords": ["bigint", "sequence", "exponential", "prefix-sum", "arbitrary-precision"],
+  "author": "Mohammed Umer",
+  "homepage": "https://github.com/tokicha/Exponential-sequence#readme",
+  "repository": { "type": "git", "url": "git+https://github.com/tokicha/Exponential-sequence.git", "directory": "js" },
+  "bugs": { "url": "https://github.com/tokicha/Exponential-sequence/issues" },
+  "license": "MIT"
+}

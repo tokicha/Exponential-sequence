@@ -1,0 +1,9 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+if(@EXPSEQ_USE_BOOST@)
+  find_dependency(Boost)
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/expseqTargets.cmake")
+check_required_components(expseq)
