@@ -1,45 +1,136 @@
-name: CI/CD Pipeline
+name: CI
 
 on:
   push:
-    branches: [ main, master ]
   pull_request:
-    branches: [ main, master ]
 
 jobs:
-  build-and-test:
-    runs-on: ubuntu-latest
-
+  python:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Python 3.9 is end-of-life and not built for the newest runner image, so test it on 24.04.
+          - { python-version: "3.9", os: ubuntu-24.04 }
+          - { python-version: "3.11", os: ubuntu-latest }
+          - { python-version: "3.13", os: ubuntu-latest }
     steps:
-    - name: Checkout Repository
-      uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Unit + golden tests
+        working-directory: python
+        run: PYTHONPATH=src python -m unittest discover -s tests -v
+      - name: Package builds and installs
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build python
+          python -m pip install python/dist/*.whl
+          expseq sum 5 | grep -x 67725
+      - name: Python benchmark smoke test
+        run: PYTHONPATH=python/src python -m exponential_sequence.bench --n 1000 --repeats 2
 
-    # 1. Test Rust Implementation
-    - name: Set up Rust
-      uses: actions-rs/toolchain@v1
-      with:
-        profile: minimal
-        toolchain: stable
-        override: true
+  cpp:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [builtin, boost]
+        compiler: [g++, clang++]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Boost
+        if: matrix.backend == 'boost'
+        run: sudo apt-get update && sudo apt-get install -y libboost-dev
+      - name: Configure
+        run: >
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_CXX_COMPILER=${{ matrix.compiler }}
+          -DEXPSEQ_USE_BOOST=${{ matrix.backend == 'boost' && 'ON' || 'OFF' }}
+      - name: Build
+        run: cmake --build build -j2
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+      - name: CLI smoke test
+        run: ./build/expseq sum 5 | grep -x 67725
 
-    - name: Build and Test Rust
-      run: |
-        cargo build --release
-        cargo test --release
+  cmake-package:
+    name: installed package works with find_package
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        use-boost: [OFF, ON]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Boost
+        if: matrix.use-boost == 'ON'
+        run: sudo apt-get update && sudo apt-get install -y libboost-dev
+      - name: Install, then build a tiny consumer against the installed package
+        run: |
+          cmake -S . -B build -DEXPSEQ_BUILD_TESTS=OFF -DEXPSEQ_BUILD_BENCH=OFF -DEXPSEQ_USE_BOOST=${{ matrix.use-boost }}
+          cmake --build build -j2          # the install step also installs the CLI, so it must be built first
+          cmake --install build --prefix "$RUNNER_TEMP/prefix"
+          cmake -S tests/cmake_consumer -B "$RUNNER_TEMP/consumer" -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/prefix"
+          cmake --build "$RUNNER_TEMP/consumer"
+          "$RUNNER_TEMP/consumer/consumer" | grep -x 67725
 
-    # 2. Build and Test C++ Implementation
-    - name: Configure CMake (C++)
-      run: cmake -B build -S .
+  javascript:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [18, 20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - run: npm test
+        working-directory: js
 
-    - name: Build C++ Binaries & Server
-      run: cmake --build build --config Release
+  consistency:
+    name: golden vectors up to date + cross-language bench
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Regenerating golden vectors changes nothing
+        run: |
+          python scripts/gen_golden.py
+          git diff --exit-code vectors/golden.tsv
+      - name: Python menu and C++ menu print identical output
+        run: python scripts/menu_parity.py
+      - name: Cross-language checksums agree
+        run: N=1000,10000 REPEATS=2 bash scripts/bench_all.sh
 
-    # 3. Test Python Implementation
-    - name: Set up Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: '3.10'
+  installer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install into a temp folder, run, uninstall
+        run: |
+          bash install.sh --prefix "$RUNNER_TEMP/bin"
+          "$RUNNER_TEMP/bin/numbers" --version
+          "$RUNNER_TEMP/bin/expseq" sum 5 | grep -x 67725
+          printf '2\n22\n0\n' | HOME="$RUNNER_TEMP" "$RUNNER_TEMP/bin/numbers" | grep 11729463145748964147
+          bash install.sh --prefix "$RUNNER_TEMP/bin" --uninstall
+          test ! -e "$RUNNER_TEMP/bin/numbers"
 
-    - name: Run Python Script
-      run: |
-        python exponential_sequence.py
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Run all test suites in the container
+        run: docker build --target test -t expseq:test .
+      - name: Build runtime image
+        run: |
+          docker build --target runtime -t expseq:latest .
+          docker run --rm expseq:latest sum 5 | grep -x 67725

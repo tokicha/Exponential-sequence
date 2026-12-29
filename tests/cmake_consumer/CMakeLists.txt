@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.16)
+project(expseq_consumer CXX)
+find_package(expseq 0.1 REQUIRED)
+add_executable(consumer main.cpp)
+target_link_libraries(consumer PRIVATE expseq::expseq)

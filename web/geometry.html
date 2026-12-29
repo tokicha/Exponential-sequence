@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Exponential Sequence - Geometry Canvas</title>
+<style>
+:root{--bg:#0e1116;--panel:#171c24;--fg:#e8edf3;--muted:#93a0b2;--line:#34404f;--dim:#6b7788;color-scheme:dark light}
+@media (prefers-color-scheme:light){:root{--bg:#f6f7f9;--panel:#ffffff;--fg:#16202b;--muted:#586475;--line:#c9d1db;--dim:#8a96a6}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif}
+#wrap{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header{padding:8px 12px 4px}
+h1{font-size:15px;margin:0 0 2px}
+header p{margin:0;font-size:12px;color:var(--muted)}
+#stage{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+#cv{width:100%;height:42vh;min-height:230px;display:block;touch-action:none;background:var(--bg);border-top:1px solid var(--line)}
+#info{padding:5px 12px;font-size:11.5px;line-height:1.3;color:var(--muted);white-space:pre-wrap;height:98px;overflow:auto}
+#info b{color:var(--fg)}
+#presets{display:flex;flex-wrap:wrap;gap:6px;padding:4px 12px}
+#panel{background:var(--panel);padding:8px 12px 12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;border-top:1px solid var(--line)}
+label{display:flex;flex-direction:column;font-size:11px;color:var(--muted);gap:2px}
+label.chk{flex-direction:row;align-items:center;gap:6px;font-size:13px;color:var(--fg)}
+input,select,button{font:inherit;padding:7px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--fg);min-width:0}
+input[type=checkbox]{width:18px;height:18px;padding:0}
+button{cursor:pointer;font-size:12px;padding:6px 9px}
+.hide{display:none}
+</style>
+</head>
+<body>
+<div id="wrap">
+<header>
+  <h1>Exponential Sequence - Geometry Canvas</h1>
+  <p>a<sub>k</sub> = B<sup>e1</sup> &middot; A<sup>e2</sup>, e1 = &lceil;k/M&rceil;, e2 = ((k-1) mod M)+1. Tap a point for its exact value.</p>
+</header>
+<div id="stage">
+<canvas id="cv"></canvas>
+<div id="info"></div>
+</div>
+<div id="presets"></div>
+<div id="panel">
+  <label>View
+    <select id="view">
+      <option value="lattice">Lattice + level lines</option>
+      <option value="3d">3D mesh surface</option>
+      <option value="spiral">Spiral / helix</option>
+      <option value="phyllo">Phyllotaxis</option>
+      <option value="log">Log line</option>
+    </select></label>
+  <label>Colour by
+    <select id="color">
+      <option value="repeats">Repeated values</option>
+      <option value="row">Row e1 (turn)</option>
+      <option value="col">Column e2 (place)</option>
+      <option value="value">Value (log)</option>
+    </select></label>
+  <label>M (terms per turn)<input id="M" type="number" min="1" max="500" value="7" inputmode="numeric"></label>
+  <label>B (row base)<input id="B" type="number" min="2" max="4294967295" value="3" inputmode="numeric"></label>
+  <label>A (column base)<input id="A" type="number" min="2" max="4294967295" value="3" inputmode="numeric"></label>
+  <label>N (terms, max 1500)<input id="N" type="number" min="1" max="1500" value="84" inputmode="numeric"></label>
+  <label id="lblRadius" class="hide">Spiral radius
+    <select id="radius"><option value="log">log10 of value</option><option value="index">index k</option><option value="sqrt">sqrt of index (sunflower)</option></select></label>
+  <label id="lblTwist" class="hide">Twist per row
+    <select id="twist"><option value="none">none (0&deg;)</option><option value="half">half step (180&deg;/M)</option><option value="golden">golden 137.5&deg;</option><option value="custom">custom</option></select></label>
+  <label id="lblTwistDeg" class="hide">Twist degrees<input id="twistDeg" type="number" step="0.1" value="20"></label>
+  <label id="lblAngle" class="hide">Angle per term
+    <select id="angle"><option value="golden">golden 137.5&deg;</option><option value="turn">360&deg;/M (our turns)</option><option value="custom">custom</option></select></label>
+  <label id="lblCustom" class="hide">Custom degrees<input id="custom" type="number" step="0.1" value="137.5"></label>
+  <label class="chk"><input type="checkbox" id="lines" checked> Lines</label>
+  <label class="chk"><input type="checkbox" id="mesh" checked> Mesh / rings</label>
+  <label class="chk" id="lblRotate"><input type="checkbox" id="rotate"> Auto-rotate</label>
+</div>
+</div>
+<script>
+// ==CORE==
+function factorize(n){const f=new Map();for(let p=2;p*p<=n;p++){while(n%p===0){f.set(p,(f.get(p)||0)+1);n=n/p;}}if(n>1)f.set(n,(f.get(n)||0)+1);return f;}
+function gcd(a,b){while(b){const t=a%b;a=b;b=t;}return a;}
+// smallest a,b >= 1 with B^a == A^b, or null when B and A are not powers of one number
+function relation(B,A){
+  const fb=factorize(B),fa=factorize(A);
+  if(fb.size!==fa.size)return null;
+  let u=null,v=null;
+  for(const [p,e] of fb){
+    if(!fa.has(p))return null;
+    const f=fa.get(p),g=gcd(e,f),x=e/g,y=f/g;
+    if(u===null){u=x;v=y;}else if(x!==u||y!==v)return null;
+  }
+  return {a:v,b:u};
+}
+function rises(M,B,A){return BigInt(B)>BigInt(A)**BigInt(M-1);}
+// every term is B^e1 * A^e2; equal values <=> equal prime-exponent vectors (exact, no big numbers)
+function buildTerms(N,M,B,A){
+  const fb=factorize(B),fa=factorize(A);
+  const primes=[...new Set([...fb.keys(),...fa.keys()])].sort((x,y)=>x-y);
+  const lb=Math.log10(B),la=Math.log10(A),terms=[],groups=new Map();
+  let Lmin=Infinity,Lmax=-Infinity;
+  for(let k=1;k<=N;k++){
+    const e1=Math.floor((k-1)/M)+1,e2=(k-1)%M+1;
+    const key=primes.map(p=>e1*(fb.get(p)||0)+e2*(fa.get(p)||0)).join(',');
+    const L=e1*lb+e2*la,t={k,e1,e2,L,key,g:0};
+    terms.push(t);
+    if(L<Lmin)Lmin=L;if(L>Lmax)Lmax=L;
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(t);
+  }
+  let dup=0;
+  for(const list of groups.values())if(list.length>1){dup++;for(const t of list)t.g=dup;}
+  return {terms,groups,lb,la,Lmin,Lmax,dupGroups:dup,distinct:groups.size,
+          cols:Math.min(M,N),rows:Math.ceil(N/M),M,B,A,N};
+}
+function exactValue(e1,e2,B,A){return BigInt(B)**BigInt(e1)*BigInt(A)**BigInt(e2);}
+function abbreviate(s){return s.length<=40?s:s.slice(0,18)+'...'+s.slice(-12)+' ('+s.length+' digits)';}
+// ==END CORE==
+
+const $=id=>document.getElementById(id);
+const cv=$('cv'),c=cv.getContext('2d');
+const TAU=Math.PI*2;
+const S={view:'lattice',color:'repeats',radius:'log',twist:'none',twistDeg:20,angle:'golden',custom:137.5,lines:true,mesh:true,rotate:false,
+         yaw:-0.7,pitch:0.95,zoom:1,M:7,B:3,A:3,N:84,data:null,pts:[],sel:0,note:'',err:''};
+let P={},W=300,H=300;
+
+function clampInt(v,lo,hi,def){v=Math.floor(Number(v));return Number.isFinite(v)?Math.min(hi,Math.max(lo,v)):def;}
+function readInputs(){
+  S.M=clampInt($('M').value,1,500,S.M);
+  S.B=clampInt($('B').value,2,4294967295,S.B);
+  S.A=clampInt($('A').value,2,4294967295,S.A);
+  S.N=clampInt($('N').value,1,1500,S.N);
+  S.view=$('view').value;S.color=$('color').value;S.radius=$('radius').value;S.twist=$('twist').value;S.twistDeg=Number($('twistDeg').value)||0;S.angle=$('angle').value;
+  S.custom=Number($('custom').value)||0;
+  S.lines=$('lines').checked;S.mesh=$('mesh').checked;S.rotate=$('rotate').checked;
+  for(const id of['M','B','A','N'])$(id).value=S[id];
+  $('lblRadius').classList.toggle('hide',S.view!=='spiral');
+  $('lblTwist').classList.toggle('hide',S.view!=='spiral');
+  $('lblTwistDeg').classList.toggle('hide',!(S.view==='spiral'&&S.twist==='custom'));
+  $('lblAngle').classList.toggle('hide',S.view!=='phyllo');
+  $('lblCustom').classList.toggle('hide',!(S.view==='phyllo'&&S.angle==='custom'));
+  $('lblRotate').classList.toggle('hide',S.view!=='3d');
+}
+function palette(){
+  const cs=getComputedStyle(document.documentElement),g=n=>(cs.getPropertyValue(n)||'').trim();
+  P={bg:g('--bg')||'#0e1116',fg:g('--fg')||'#e8edf3',muted:g('--muted')||'#93a0b2',line:g('--line')||'#34404f',dim:g('--dim')||'#6b7788'};
+}
+function colorOf(t){
+  const d=S.data;let h;
+  if(S.color==='repeats')return t.g?`hsl(${(t.g*47+10)%360},85%,60%)`:P.dim;
+  if(S.color==='row')h=(t.e1-1)/Math.max(d.rows-1,1)*300;
+  else if(S.color==='col')h=(t.e2-1)/Math.max(d.cols-1,1)*300;
+  else h=(t.L-d.Lmin)/((d.Lmax-d.Lmin)||1)*300;
+  return `hsl(${h},75%,58%)`;
+}
+// extra rotation added for every new row (tier), in radians
+function twistRad(){
+  return S.twist==='half'?Math.PI/S.M:S.twist==='golden'?137.50776405*Math.PI/180:S.twist==='custom'?S.twistDeg*Math.PI/180:0;
+}
+function groupColor(g){return `hsl(${(g*47+10)%360},85%,60%)`;}
+function dot(x,y,r,col,t){
+  c.beginPath();c.arc(x,y,r,0,TAU);c.fillStyle=col;c.fill();
+  if(t)S.pts.push({x,y,r,t});
+}
+function polyline(list,pos,color,lw){
+  c.beginPath();
+  list.forEach((t,i)=>{const p=pos(t);i?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y);});
+  c.strokeStyle=color;c.lineWidth=lw;c.stroke();
+}
+function chords(pos){
+  for(const list of S.data.groups.values())if(list.length>1)polyline(list,pos,groupColor(list[0].g),1.6);
+}
+function caption(text){
+  c.fillStyle=P.muted;c.font='12px system-ui,sans-serif';c.textAlign='left';c.textBaseline='top';
+  let line='',y=8,rows=0;
+  for(const w of text.split(' ')){
+    const t=line?line+' '+w:w;
+    if(c.measureText(t).width>W-20&&line){c.fillText(line,10,y);y+=15;rows++;line=w;}else line=t;
+  }
+  c.fillText(line,10,y);
+}
+
+// ---------------------------------------------------------------- views
+function vLattice(){
+  const d=S.data,pad=34,cols=d.cols,rows=d.rows;
+  const cell=Math.max(3,Math.min((W-2*pad)/Math.max(cols-1,1),(H-2*pad-16)/Math.max(rows-1,1),60));
+  const x0=W/2-cell*(cols-1)/2,y0=(H+16)/2-cell*(rows-1)/2;
+  const pos=t=>({x:x0+(t.e2-1)*cell,y:y0+(t.e1-1)*cell});
+  caption('Lattice: columns e2, rows e1. Lines join equal values; they run at '+(Math.atan2(d.la,d.lb)*180/Math.PI).toFixed(1)+' degrees');
+  if(S.lines){
+    const n=Math.hypot(d.lb,d.la),ux=d.lb/n,uy=-d.la/n;
+    c.strokeStyle=P.line;c.lineWidth=1;c.globalAlpha=0.55;c.beginPath();
+    const stride=Math.max(1,Math.ceil(d.N/70));
+    for(const t of d.terms){if(t.k%stride!==1%stride&&!t.g)continue;const p=pos(t);c.moveTo(p.x-ux*3000,p.y-uy*3000);c.lineTo(p.x+ux*3000,p.y+uy*3000);}
+    c.stroke();c.globalAlpha=1;
+    chords(pos);
+  }
+  const r=Math.max(2,Math.min(cell*0.3,11));
+  for(const t of d.terms){const p=pos(t);dot(p.x,p.y,r,colorOf(t),t);}
+}
+function vSpiral(){
+  const d=S.data,cx=W/2,cy=H/2+8,R=Math.min(W,H)/2-26,span=(d.Lmax-d.Lmin)||1,tw=twistRad();
+  const rad=t=>S.radius==='log'?R*(0.06+0.94*(t.L-d.Lmin)/span):S.radius==='sqrt'?R*(0.04+0.96*Math.sqrt(t.k/S.N)):R*(0.05+0.95*t.k/S.N);
+  const pos=t=>{
+    const th=(t.e2-1)*TAU/S.M+(t.e1-1)*tw-Math.PI/2,r=rad(t);
+    return {x:cx+r*Math.cos(th),y:cy+r*Math.sin(th)};
+  };
+  caption('Spiral: M terms per turn, twist '+(tw*180/Math.PI).toFixed(1)+' deg per row, radius = '+(S.radius==='log'?'log10 value':S.radius==='sqrt'?'sqrt(k)':'index k'));
+  if(S.mesh){
+    c.strokeStyle=P.line;c.lineWidth=1;c.globalAlpha=0.6;
+    if(S.M<=60&&Math.abs(tw)<1e-9){c.beginPath();for(let m=0;m<S.M;m++){const th=m*TAU/S.M-Math.PI/2;c.moveTo(cx,cy);c.lineTo(cx+R*Math.cos(th),cy+R*Math.sin(th));}c.stroke();}
+    if(S.radius==='log'){
+      c.beginPath();
+      for(const list of d.groups.values())if(list.length>1){const r=rad(list[0]);c.moveTo(cx+r,cy);c.arc(cx,cy,r,0,TAU);}
+      c.stroke();
+    }
+    c.globalAlpha=1;
+  }
+  if(S.lines){c.globalAlpha=0.7;polyline(d.terms,pos,P.muted,1);c.globalAlpha=1;chords(pos);}
+  const r=Math.max(2,Math.min(R/Math.sqrt(S.N)*0.5,7));
+  for(const t of d.terms){const p=pos(t);dot(p.x,p.y,r,colorOf(t),t);}
+}
+function vPhyllo(){
+  const d=S.data,cx=W/2,cy=H/2+8,R=Math.min(W,H)/2-22;
+  const a=S.angle==='golden'?137.50776405*Math.PI/180:S.angle==='turn'?TAU/S.M:S.custom*Math.PI/180;
+  const cc=R/Math.sqrt(S.N);
+  const pos=t=>({x:cx+cc*Math.sqrt(t.k)*Math.cos(t.k*a),y:cy+cc*Math.sqrt(t.k)*Math.sin(t.k*a)});
+  caption('Phyllotaxis: angle per term '+(a*180/Math.PI).toFixed(2)+' deg, radius ~ sqrt(k)');
+  if(S.lines)chords(pos);
+  const r=Math.max(1.6,Math.min(cc*0.42,7));
+  for(const t of d.terms){const p=pos(t);dot(p.x,p.y,r,colorOf(t),t);}
+}
+function vLog(){
+  const d=S.data,x0=28,x1=W-28,span=(d.Lmax-d.Lmin)||1;
+  const X=L=>x0+(L-d.Lmin)/span*(x1-x0);
+  const r=d.N>300?2:d.N>120?3:4.5,binW=2*r,count=new Map(),place=[];
+  let maxStack=0;
+  for(const t of d.terms){
+    const x=X(t.L),b=Math.round(x/binW),i=count.get(b)||0;count.set(b,i+1);
+    place.push({t,x,i});if(i+1>maxStack)maxStack=i+1;
+  }
+  const stackH=Math.min(maxStack*(2*r+1.5),H-120);
+  const base=Math.min(H-56,(H+stackH)/2+10);
+  caption('Log line: position = log10(value); stacked dots share a value');
+  c.strokeStyle=P.muted;c.lineWidth=1;c.beginPath();c.moveTo(x0,base);c.lineTo(x1,base);c.stroke();
+  const step=Math.max(1,Math.ceil(span/7));
+  c.fillStyle=P.muted;c.font='11px system-ui,sans-serif';c.textAlign='center';c.textBaseline='top';
+  for(let v=Math.ceil(d.Lmin/step)*step;v<=d.Lmax;v+=step){const x=X(v);c.beginPath();c.moveTo(x,base);c.lineTo(x,base+5);c.stroke();c.fillText('10^'+v,x,base+8);}
+  for(const o of place){const y=base-r-3-o.i*(2*r+1.5);if(y>40)dot(o.x,y,r,colorOf(o.t),o.t);}
+}
+function v3D(){
+  const d=S.data,cols=d.cols,rows=d.rows,cs=Math.ceil(cols/60),rs=Math.ceil(rows/60);
+  const extent=Math.max(cols,rows,6),Lm0=d.lb+d.la,Lm1=rows*d.lb+cols*d.la,Lmid=(Lm0+Lm1)/2,Lr=(Lm1-Lm0)||1;
+  const cyw=Math.cos(S.yaw),syw=Math.sin(S.yaw),cp=Math.cos(S.pitch),sp=Math.sin(S.pitch),D=extent*2.6;
+  const raw=(e1,e2,L)=>{
+    const X=(e2-1)-(cols-1)/2,Y=(e1-1)-(rows-1)/2,Z=(L-Lmid)/Lr*extent*0.9;
+    const x1=X*cyw-Y*syw,y1=X*syw+Y*cyw;
+    const up=y1*sp+Z*cp,depth=y1*cp-Z*sp,pr=D/(D+depth);
+    return {rx:x1*pr,ry:-up*pr,depth,pr};
+  };
+  // fit the whole mesh into the canvas
+  let minx=Infinity,maxx=-Infinity,miny=Infinity,maxy=-Infinity;
+  for(const [i,j] of [[1,1],[1,cols],[rows,1],[rows,cols]]){
+    const q=raw(i,j,i*d.lb+j*d.la);
+    minx=Math.min(minx,q.rx);maxx=Math.max(maxx,q.rx);miny=Math.min(miny,q.ry);maxy=Math.max(maxy,q.ry);
+  }
+  const bw=Math.max(maxx-minx,1e-6),bh=Math.max(maxy-miny,1e-6);
+  const sc=Math.min((W-36)/bw,(H-84)/bh)*S.zoom,mx=(minx+maxx)/2,my=(miny+maxy)/2;
+  const proj=(e1,e2,L)=>{const q=raw(e1,e2,L);return {x:W/2+(q.rx-mx)*sc,y:H/2+16+(q.ry-my)*sc,depth:q.depth,pr:q.pr};};
+  const pos=t=>proj(t.e1,t.e2,t.L);
+  caption('3D: height = log10 value (a tilted plane). Drag to rotate, pinch to zoom');
+  if(S.mesh){
+    const e1s=[],e2s=[];
+    for(let i=1;i<=rows;i+=rs)e1s.push(i);if(e1s[e1s.length-1]!==rows)e1s.push(rows);
+    for(let j=1;j<=cols;j+=cs)e2s.push(j);if(e2s[e2s.length-1]!==cols)e2s.push(cols);
+    const node=(i,j)=>proj(i,j,i*d.lb+j*d.la),quads=[];
+    for(let a=0;a+1<e1s.length;a++)for(let b=0;b+1<e2s.length;b++){
+      const q=[node(e1s[a],e2s[b]),node(e1s[a],e2s[b+1]),node(e1s[a+1],e2s[b+1]),node(e1s[a+1],e2s[b])];
+      const Lc=(e1s[a]+e1s[a+1])/2*d.lb+(e2s[b]+e2s[b+1])/2*d.la;
+      quads.push({q,depth:(q[0].depth+q[1].depth+q[2].depth+q[3].depth)/4,h:(Lc-Lm0)/Lr*300});
+    }
+    quads.sort((u,v)=>v.depth-u.depth);
+    c.lineWidth=1;c.strokeStyle=P.line;
+    for(const o of quads){
+      c.beginPath();c.moveTo(o.q[0].x,o.q[0].y);for(let i=1;i<4;i++)c.lineTo(o.q[i].x,o.q[i].y);c.closePath();
+      c.globalAlpha=0.28;c.fillStyle=`hsl(${o.h},70%,55%)`;c.fill();c.globalAlpha=0.9;c.stroke();
+    }
+    c.globalAlpha=1;
+  }
+  if(S.lines)chords(pos);
+  const list=d.terms.map(t=>({t,p:pos(t)})).sort((u,v)=>v.p.depth-u.p.depth);
+  const base=Math.max(2.2,Math.min(Math.min(bw,bh)*sc/Math.max(cols,rows)*0.42,8));
+  for(const o of list)dot(o.p.x,o.p.y,Math.max(1.8,base*o.p.pr),colorOf(o.t),o.t);
+}
+
+// ---------------------------------------------------------------- render + info
+function infoText(){
+  const d=S.data,rel=relation(S.B,S.A);let rep;
+  if(!rel)rep='<b>Repeats: never</b> (B and A are not powers of one number)';
+  else if(rel.b+1<=S.M)rep=`<b>Repeats: YES</b> (${S.B}^${rel.a} = ${S.A}^${rel.b} and M > ${rel.b})`;
+  else rep=`<b>Repeats: no for this M</b> (${S.B}^${rel.a} = ${S.A}^${rel.b}; starts at M = ${rel.b+1})`;
+  return (S.note||'Tap a point for its exact value.')+'\n'+
+    `M=${S.M} B=${S.B} A=${S.A} N=${S.N}: <b>${d.distinct}</b> different values`+(d.dupGroups?`, ${d.dupGroups} repeated`:'')+'\n'+rep+'\n'+
+    `Rises steadily: <b>${rises(S.M,S.B,S.A)?'yes':'no'}</b> | log10 = e1 x ${d.lb.toFixed(4)} + e2 x ${d.la.toFixed(4)}`;
+}
+function render(){
+  readInputs();
+  S.data=buildTerms(S.N,S.M,S.B,S.A);
+  const r=cv.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
+  W=Math.max(100,r.width);H=Math.max(100,r.height);
+  cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);
+  c.setTransform(dpr,0,0,dpr,0,0);
+  palette();
+  c.fillStyle=P.bg;c.fillRect(0,0,W,H);
+  S.pts=[];
+  ({lattice:vLattice,'3d':v3D,spiral:vSpiral,phyllo:vPhyllo,log:vLog})[S.view]();
+  if(S.sel){
+    const q=S.pts.find(p=>p.t.k===S.sel);
+    if(q){c.beginPath();c.arc(q.x,q.y,q.r+5,0,TAU);c.strokeStyle=P.fg;c.lineWidth=2;c.stroke();}
+  }
+  $('info').innerHTML=infoText();
+}
+function pick(ev){
+  const rc=cv.getBoundingClientRect(),x=ev.clientX-rc.left,y=ev.clientY-rc.top;
+  let best=null,bd=1e9;
+  for(const p of S.pts){const dd=Math.hypot(p.x-x,p.y-y);if(dd<bd){bd=dd;best=p;}}
+  if(best&&bd<=best.r+14){
+    const t=best.t,v=exactValue(t.e1,t.e2,S.B,S.A).toString(),same=S.data.groups.get(t.key).map(u=>u.k);
+    S.sel=t.k;
+    S.note=`<b>k=${t.k}</b> (e1=${t.e1}, e2=${t.e2}) = ${S.B}^${t.e1} x ${S.A}^${t.e2} = <b>${abbreviate(v)}</b>`+(same.length>1?`\nSame value at k = ${same.slice(0,12).join(', ')}${same.length>12?', ...':''}`:'');
+  }else{S.sel=0;S.note='';}
+  render();
+}
+
+// ---------------------------------------------------------------- events
+for(const id of['view','color','M','B','A','N','radius','twist','twistDeg','angle','custom','lines','mesh','rotate'])
+  $(id).addEventListener('input',()=>{S.sel=0;S.note='';render();});
+const PRESETS=[
+  ['3/3, M=7 (your table)',{M:7,B:3,A:3,N:84,view:'lattice',color:'repeats'}],
+  ['3/7, M=37',{M:37,B:3,A:7,N:296,view:'lattice',color:'row'}],
+  ['45/5, M=3',{M:3,B:45,A:5,N:60,view:'3d',color:'value'}],
+  ['2/5, M=3',{M:3,B:2,A:5,N:60,view:'spiral',color:'row'}],
+  ['4/2, M=3',{M:3,B:4,A:2,N:60,view:'lattice',color:'repeats'}],
+  ['Twisted tiers',{M:5,B:3,A:7,N:80,view:'spiral',color:'row',radius:'index',twist:'half',lines:false}],
+  ['Sunflower: M=1 + golden twist',{M:1,B:3,A:7,N:600,view:'spiral',color:'row',radius:'sqrt',twist:'golden',lines:false}],
+  ['Fibonacci look',{M:21,B:3,A:7,N:800,view:'phyllo',color:'col',angle:'golden'}],
+];
+for(const [name,cfg] of PRESETS){
+  const b=document.createElement('button');b.textContent=name;
+  b.addEventListener('click',()=>{
+    const all=Object.assign({lines:true,mesh:true,rotate:false,twist:'none',radius:'log',angle:'golden',color:'repeats'},cfg);
+    for(const k in all){const e=$(k);if(e.type==='checkbox')e.checked=!!all[k];else e.value=all[k];}
+    S.sel=0;S.note='';render();});
+  $('presets').appendChild(b);
+}
+const ptrs=new Map();let moved=0,lastPinch=0,downT=0;
+cv.addEventListener('pointerdown',e=>{if(cv.setPointerCapture)cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});moved=0;downT=Date.now();lastPinch=0;});
+cv.addEventListener('pointermove',e=>{
+  const p=ptrs.get(e.pointerId);if(!p)return;
+  const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;moved+=Math.abs(dx)+Math.abs(dy);
+  if(ptrs.size===1&&S.view==='3d'){S.yaw+=dx*0.008;S.pitch=Math.min(1.5,Math.max(0.05,S.pitch+dy*0.008));render();}
+  else if(ptrs.size===2){const [a,b]=[...ptrs.values()],dist=Math.hypot(a.x-b.x,a.y-b.y);
+    if(lastPinch){S.zoom=Math.min(5,Math.max(0.3,S.zoom*dist/lastPinch));render();}lastPinch=dist;}
+});
+cv.addEventListener('pointerup',e=>{const had=ptrs.delete(e.pointerId);if(had&&ptrs.size===0&&moved<8&&Date.now()-downT<600)pick(e);lastPinch=0;});
+cv.addEventListener('pointercancel',e=>{ptrs.delete(e.pointerId);});
+cv.addEventListener('wheel',e=>{e.preventDefault();S.zoom=Math.min(5,Math.max(0.3,S.zoom*(e.deltaY<0?1.1:0.9)));render();},{passive:false});
+window.addEventListener('resize',render);
+(function loop(){if(S.rotate&&S.view==='3d'){S.yaw+=0.012;render();}requestAnimationFrame(loop);})();
+render();
+</script>
+</body>
+</html>

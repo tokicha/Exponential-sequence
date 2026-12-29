@@ -1,0 +1,6 @@
+.git
+build/
+results/
+**/__pycache__
+**/node_modules
+*.egg-info

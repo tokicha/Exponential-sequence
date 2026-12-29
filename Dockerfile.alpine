@@ -1,0 +1,30 @@
+# syntax=docker/dockerfile:1
+# Small Alpine image for the number machine.
+#   docker build -t expseq:alpine .  -f Dockerfile.alpine
+#   docker run --rm expseq:alpine sum 5                        # one-line answers
+#   docker run --rm -it --entrypoint numbers expseq:alpine     # interactive menu (needs -it)
+#   docker build -f Dockerfile.alpine --target test .          # run every test suite
+
+# --- Stage 1: build (static binaries, so the runtime image needs no C++ libraries) ---
+FROM alpine:3.19 AS build
+RUN apk add --no-cache build-base cmake python3 nodejs npm
+WORKDIR /src
+COPY . .
+RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXE_LINKER_FLAGS="-static" \
+    && cmake --build build -j"$(nproc)"
+
+# --- Stage 2 (optional): all tests ---
+FROM build AS test
+RUN ctest --test-dir build --output-on-failure \
+    && (cd python && PYTHONPATH=src python3 -m unittest discover -s tests) \
+    && (cd js && npm test)
+
+# --- Stage 3: minimal runtime ---
+FROM alpine:3.19 AS runtime
+RUN adduser -D -u 10001 expseq
+COPY --from=build /src/build/expseq /usr/local/bin/expseq
+COPY --from=build /src/build/expseq_menu /usr/local/bin/numbers
+USER expseq
+WORKDIR /home/expseq
+ENTRYPOINT ["expseq"]
+CMD ["--help"]
