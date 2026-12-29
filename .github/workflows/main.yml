@@ -59,11 +59,18 @@ jobs:
   cmake-package:
     name: installed package works with find_package
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        use-boost: [OFF, ON]
     steps:
       - uses: actions/checkout@v4
+      - name: Install Boost
+        if: matrix.use-boost == 'ON'
+        run: sudo apt-get update && sudo apt-get install -y libboost-dev
       - name: Install, then build a tiny consumer against the installed package
         run: |
-          cmake -S . -B build -DEXPSEQ_BUILD_TESTS=OFF -DEXPSEQ_BUILD_BENCH=OFF
+          cmake -S . -B build -DEXPSEQ_BUILD_TESTS=OFF -DEXPSEQ_BUILD_BENCH=OFF -DEXPSEQ_USE_BOOST=${{ matrix.use-boost }}
           cmake --build build -j2          # the install step also installs the CLI, so it must be built first
           cmake --install build --prefix "$RUNNER_TEMP/prefix"
           cmake -S tests/cmake_consumer -B "$RUNNER_TEMP/consumer" -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/prefix"
